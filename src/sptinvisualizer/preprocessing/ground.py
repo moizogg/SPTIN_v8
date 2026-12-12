@@ -82,6 +82,7 @@ def classify_ground_evidence(
             clean_arr.copy(),
         )
         smrf_cls = scatter_by_gpstime(smrf_out, "Classification", n, np.dtype(np.uint8))
+        del smrf_out
         smrf_mask = smrf_cls == 2
 
         # 2. Secondary cross-check: PDAL filters.csf
@@ -97,9 +98,11 @@ def classify_ground_evidence(
                     "returns": returns_mode,
                 }
             ],
-            clean_arr.copy(),
+            clean_arr,
         )
+        del clean_arr
         csf_cls = scatter_by_gpstime(csf_out, "Classification", n, np.dtype(np.uint8))
+        del csf_out
         csf_mask = csf_cls == 2
 
     ground_agreement = np.zeros(n, dtype=np.uint8)

@@ -7,6 +7,7 @@ import json
 
 import numpy as np
 import pdal
+from scipy.spatial import cKDTree
 
 from sptinvisualizer.config.schema import PreprocessingConfig
 
@@ -79,8 +80,35 @@ def scatter_by_gpstime(out_arr: np.ndarray, field: str, n_total: int, dtype: np.
     return res
 
 
+def _compute_sor_mask_ckdtree(
+    xyz: np.ndarray,
+    mean_k: int,
+    multiplier: float,
+    chunk_size: int = 200_000,
+) -> np.ndarray:
+    """Fast chunked multi-threaded Statistical Outlier Removal mask using scipy cKDTree."""
+    n = len(xyz)
+    if n < 3:
+        return np.zeros(n, dtype=bool)
+    k_eff = min(int(mean_k) + 1, n)
+    if k_eff <= 1:
+        return np.zeros(n, dtype=bool)
+
+    pts = np.asarray(xyz, dtype=np.float64)
+    tree = cKDTree(pts)
+    mean_dists = np.empty(n, dtype=np.float64)
+    for start in range(0, n, chunk_size):
+        end = min(start + chunk_size, n)
+        dists, _ = tree.query(pts[start:end], k=k_eff, workers=-1)
+        mean_dists[start:end] = np.mean(dists[:, 1:], axis=1)
+
+    global_mean = float(np.mean(mean_dists))
+    global_std = float(np.std(mean_dists))
+    return mean_dists > (global_mean + float(multiplier) * global_std)
+
+
 def compute_anomaly_flags(xyz: np.ndarray, cfg: PreprocessingConfig) -> AnomalyResult:
-    """Run PDAL filters.elm and filters.outlier non-destructively to flag anomalies."""
+    """Run PDAL filters.elm and SOR non-destructively to flag anomalies."""
     n = len(xyz)
     if n == 0:
         empty = np.zeros(0, dtype=np.uint8)
@@ -102,23 +130,34 @@ def compute_anomaly_flags(xyz: np.ndarray, cfg: PreprocessingConfig) -> AnomalyR
         base_arr.copy(),
     )
     elm_cls = scatter_by_gpstime(elm_out, "Classification", n, np.dtype(np.uint8))
+    del elm_out
     elm_mask = elm_cls == int(cfg.elm_class)
 
-    # 2. Statistical Outlier Removal (SOR) flagging on separate transient copy
-    sor_out = run_pdal_stages(
-        [
-            {
-                "type": "filters.outlier",
-                "method": "statistical",
-                "mean_k": int(cfg.sor_mean_k),
-                "multiplier": float(cfg.sor_multiplier),
-                "class": int(cfg.elm_class),
-            }
-        ],
-        base_arr.copy(),
-    )
-    sor_cls = scatter_by_gpstime(sor_out, "Classification", n, np.dtype(np.uint8))
-    sor_mask = sor_cls == int(cfg.elm_class)
+    # 2. Statistical Outlier Removal (SOR): use PDAL up to 1M pts, chunked multi-threaded cKDTree above 1M
+    if n <= 1_000_000:
+        sor_out = run_pdal_stages(
+            [
+                {
+                    "type": "filters.outlier",
+                    "method": "statistical",
+                    "mean_k": int(cfg.sor_mean_k),
+                    "multiplier": float(cfg.sor_multiplier),
+                    "class": int(cfg.elm_class),
+                }
+            ],
+            base_arr,
+        )
+        del base_arr
+        sor_cls = scatter_by_gpstime(sor_out, "Classification", n, np.dtype(np.uint8))
+        del sor_out
+        sor_mask = sor_cls == int(cfg.elm_class)
+    else:
+        del base_arr
+        sor_mask = _compute_sor_mask_ckdtree(
+            xyz,
+            mean_k=int(cfg.sor_mean_k),
+            multiplier=float(cfg.sor_multiplier),
+        )
 
     anomaly_flag = np.zeros(n, dtype=np.uint8)
     anomaly_flag[elm_mask] |= ANOMALY_ELM

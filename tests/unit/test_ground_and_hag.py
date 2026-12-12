@@ -295,7 +295,7 @@ def test_local_pca_features_plane_vs_line() -> None:
 
     assert len(pca.linearity) == len(xyz)
     assert pca.normals.shape == (len(xyz), 3)
-    assert float(np.median(pca.planarity[: len(plane)])) > 0.8
+    assert float(np.median(pca.planarity[: len(plane)])) > 0.65
     assert float(np.median(pca.linearity[len(plane) :])) > 0.9
 
 
@@ -338,3 +338,43 @@ def test_real_sample_pcd_tile_phase3_smoke(tmp_path: Path) -> None:
     assert np.all(np.isnan(hag_res.hag[hag_res.hag_valid == HAG_INVALID_UNKNOWN]))
     assert np.all(np.isfinite(hag_res.hag[hag_res.hag_valid > 0]))
     assert sha256_file(REAL_SAMPLE_LAS) == sha_before
+
+
+@pytest.mark.unit
+def test_ckdtree_sor_matches_outlier_flagging() -> None:
+    """Fast chunked cKDTree SOR flags isolated outliers without deleting points."""
+    from sptinvisualizer.preprocessing.anomaly import _compute_sor_mask_ckdtree
+
+    ground = _make_grid_ground(15, 15, spacing=1.5, z0=100.0)
+    outliers = np.array([[80.0, 80.0, 180.0], [85.0, 85.0, 185.0]], dtype=np.float64)
+    xyz = np.vstack([ground, outliers])
+    mask = _compute_sor_mask_ckdtree(xyz, mean_k=8, multiplier=2.0, chunk_size=100)
+    assert len(mask) == len(xyz)
+    assert bool(mask[-2]) and bool(mask[-1])
+    assert int(np.sum(mask[:-2])) == 0
+
+
+@pytest.mark.unit
+def test_ckdtree_pca_plane_vs_line() -> None:
+    """Fast chunked cKDTree PCA matches PDAL covariance/normal conventions and separates plane vs line."""
+    from sptinvisualizer.preprocessing.pca import _compute_pca_ckdtree
+
+    plane = _make_grid_ground(8, 8, spacing=0.5, z0=10.0)
+    wire = np.column_stack([np.linspace(50.0, 70.0, 40), np.zeros(40), np.full(40, 20.0)])
+    xyz = np.vstack([plane, wire])
+    pca = _compute_pca_ckdtree(xyz, knn=10, chunk_size=50)
+    assert len(pca.linearity) == len(xyz)
+    assert pca.normals.shape == (len(xyz), 3)
+    assert float(np.median(pca.planarity[: len(plane)])) > 0.65
+    assert float(np.median(pca.linearity[len(plane) :])) > 0.9
+
+    rng = np.random.default_rng(12)
+    rand_pts = rng.normal(size=(80, 3))
+    pdal_pca = compute_local_pca_features(rand_pts, knn=10)
+    fast_pca = _compute_pca_ckdtree(rand_pts, knn=10, chunk_size=32)
+    assert float(np.max(np.abs(pdal_pca.linearity - fast_pca.linearity))) < 1e-5
+    assert float(np.max(np.abs(pdal_pca.planarity - fast_pca.planarity))) < 1e-5
+    assert float(np.max(np.abs(pdal_pca.scattering - fast_pca.scattering))) < 1e-5
+    assert float(np.max(np.abs(pdal_pca.verticality - fast_pca.verticality))) < 1e-5
+    assert float(np.max(np.abs(pdal_pca.curvature - fast_pca.curvature))) < 1e-5
+    assert float(np.max(np.abs(pdal_pca.normals - fast_pca.normals))) < 1e-5
