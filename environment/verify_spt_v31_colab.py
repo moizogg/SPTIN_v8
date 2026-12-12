@@ -65,7 +65,7 @@ def main() -> int:
     import laspy
     import pgeof
     import pycut_pursuit
-    import pygrid_graph
+    import grid_graph
     import torch_cluster
     import torch_geometric
     import torch_scatter
@@ -77,7 +77,7 @@ def main() -> int:
         "frnn": getattr(frnn, "__file__", "ok"),
         "pgeof": getattr(pgeof, "__file__", "ok"),
         "pycut_pursuit": getattr(pycut_pursuit, "__file__", "ok"),
-        "pygrid_graph": getattr(pygrid_graph, "__file__", "ok"),
+        "grid_graph": getattr(grid_graph, "__file__", "ok"),
         "laspy": getattr(laspy, "__version__", "ok"),
         "hydra": getattr(hydra, "__version__", "ok"),
     }
