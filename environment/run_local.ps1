@@ -1,8 +1,3 @@
-param(
-    [Parameter(ValueFromRemainingArguments = $true)]
-    [string[]]$CommandArgs
-)
-
 $ErrorActionPreference = 'Stop'
 $MambaRoot = if ($env:SPTIN_MAMBA_ROOT) { $env:SPTIN_MAMBA_ROOT } else { Join-Path $env:LOCALAPPDATA "sptinvisualizer_v8\micromamba" }
 $Micromamba = Join-Path $MambaRoot "micromamba.exe"
@@ -19,9 +14,10 @@ $env:MAMBA_ROOT_PREFIX = $MambaRoot
 $env:MPLBACKEND = "Agg"
 $env:PYTHONNOUSERSITE = "1"
 
-if (-not $CommandArgs -or $CommandArgs.Count -eq 0) {
-    $CommandArgs = @("python", "--version")
+$cmdArgs = $args
+if (-not $cmdArgs -or $cmdArgs.Count -eq 0) {
+    $cmdArgs = @("python", "--version")
 }
 
-& $Micromamba run -p $EnvPrefix @CommandArgs
+& $Micromamba run -p $EnvPrefix @cmdArgs
 exit $LASTEXITCODE
