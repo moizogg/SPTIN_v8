@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import gc
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import time
@@ -300,7 +301,7 @@ class DalesSptAdapter:
         cache: StageCache | None = None,
         cache_key: str | None = None,
         audit: LasAuditReport | None = None,
-        max_halo_points: int = 650_000,
+        max_halo_points: int = 1_200_000,
         verbose: bool = True,
     ) -> DalesInferenceResult:
         """Run halo-tiled SPT v3.1 inference and restore 1-to-1 full-resolution probabilities."""
@@ -346,33 +347,81 @@ class DalesSptAdapter:
             )
         restorer = FullResRestorer(n_points=n, num_classes=self.spec.num_classes)
         peak_vram_mb = 0.0
+        tiles_dir: Path | None = None
+        if cache is not None and cache_key is not None:
+            tiles_dir = cache.entry_dir("dales_spt", cache_key) / "tiles"
+            tiles_dir.mkdir(parents=True, exist_ok=True)
 
         torch_mod = None
         if device.startswith("cuda"):
             import torch as torch_mod  # type: ignore[no-redef]
 
+        resumed_count = 0
+        ran_count = 0
+        t_infer_start = time.perf_counter()
+
         for idx_t, tile in enumerate(tiles, start=1):
             t_tile = time.perf_counter()
+            n_core = int(np.sum(tile.core_mask))
+            tile_cache_path = tiles_dir / f"{tile.tile_id}.npz" if tiles_dir is not None else None
+            loaded_from_tile_cache = False
+
+            if tile_cache_path is not None and tile_cache_path.is_file():
+                try:
+                    with np.load(tile_cache_path) as npz:
+                        c_probs = npz["core_probs"]
+                        c_pred = npz["core_pred"]
+                    if c_probs.shape == (n_core, self.spec.num_classes) and c_pred.shape == (n_core,):
+                        restorer.scatter_core(tile, c_probs, c_pred)
+                        loaded_from_tile_cache = True
+                        resumed_count += 1
+                except Exception:
+                    loaded_from_tile_cache = False
+
+            if loaded_from_tile_cache:
+                if verbose:
+                    print(
+                        f"[SPT v3.1] Tile {idx_t}/{len(tiles)} ({tile.tile_id}): "
+                        f"RESUMED from cache ({n_core:,} core)",
+                        flush=True,
+                    )
+                continue
+
             tile_probs, tile_pred, tile_vram = self.infer_tile_gpu(
                 xyz[tile.halo_indices],
                 raw_intensity[tile.halo_indices],
                 device=device,
             )
             peak_vram_mb = max(peak_vram_mb, tile_vram)
-            restorer.scatter_tile(tile, tile_probs, tile_pred)
+            core_probs = np.ascontiguousarray(tile_probs[tile.core_mask], dtype=np.float16)
+            core_pred = np.ascontiguousarray(tile_pred[tile.core_mask], dtype=np.uint8)
+            restorer.scatter_core(tile, core_probs, core_pred)
             del tile_probs, tile_pred
+
+            if tile_cache_path is not None:
+                fd, tmp_npz = tempfile.mkstemp(dir=tiles_dir, prefix=f".tmp_{tile.tile_id}_", suffix=".npz")
+                os.close(fd)
+                try:
+                    np.savez(tmp_npz, core_probs=core_probs, core_pred=core_pred)
+                    os.replace(tmp_npz, tile_cache_path)
+                except Exception:
+                    if os.path.exists(tmp_npz):
+                        os.unlink(tmp_npz)
+                    raise
+            del core_probs, core_pred
 
             if torch_mod is not None and device.startswith("cuda"):
                 torch_mod.cuda.empty_cache()
             gc.collect()
+            ran_count += 1
 
             if verbose:
                 dt_tile = time.perf_counter() - t_tile
-                elapsed_all = time.perf_counter() - t0
-                eta_min = ((elapsed_all / idx_t) * (len(tiles) - idx_t)) / 60.0
+                elapsed_gpu = time.perf_counter() - t_infer_start
+                eta_min = ((elapsed_gpu / max(ran_count, 1)) * (len(tiles) - idx_t)) / 60.0
                 print(
                     f"[SPT v3.1] Tile {idx_t}/{len(tiles)} ({tile.tile_id}): "
-                    f"{len(tile.halo_indices):,} halo ({int(np.sum(tile.core_mask)):,} core) | "
+                    f"{len(tile.halo_indices):,} halo ({n_core:,} core) | "
                     f"{dt_tile:.1f}s | peak VRAM {tile_vram:.0f} MB | ETA {eta_min:.1f}m",
                     flush=True,
                 )
@@ -387,12 +436,15 @@ class DalesSptAdapter:
                 {"probs": probs},
                 metadata={
                     "tile_count": len(tiles),
+                    "resumed_tiles": resumed_count,
                     "peak_vram_mb": peak_vram_mb,
                     "elapsed_sec": elapsed,
                     "commit_sha": self.spec.commit_sha,
                     "checkpoint_sha256": self.spec.sha256,
                 },
             )
+            if tiles_dir is not None and tiles_dir.exists():
+                shutil.rmtree(tiles_dir, ignore_errors=True)
 
         return DalesInferenceResult(
             probs=probs,

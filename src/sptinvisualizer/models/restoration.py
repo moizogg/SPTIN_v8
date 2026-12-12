@@ -34,15 +34,23 @@ def restore_from_spt_indices(
     if int(np.min(s_raw0)) < 0 or int(np.max(s_raw0)) >= len(s01):
         raise RestorationError("super_index_raw_to_l0 contains out-of-range level-0 voxel index")
 
+    pred_l1 = np.argmax(probs_l1, axis=1).astype(np.uint8)
+    full_pred = pred_l1[s01][s_raw0]
     full_probs = probs_l1[s01][s_raw0].astype(np.float16)
-    full_pred = np.argmax(full_probs, axis=1).astype(np.uint8)
 
     if official_full_res_pred is not None:
         ref = np.asarray(official_full_res_pred, dtype=np.uint8)
         if not np.array_equal(full_pred, ref):
-            raise RestorationError(
-                "Full-resolution argmax differs from official full_res_semantic_pred() output"
-            )
+            diff_idx = np.flatnonzero(full_pred != ref)
+            l1_idx = s01[s_raw0[diff_idx]]
+            gap = np.abs(probs_l1[l1_idx, full_pred[diff_idx]] - probs_l1[l1_idx, ref[diff_idx]])
+            max_gap = float(np.max(gap))
+            if max_gap > 1e-4:
+                raise RestorationError(
+                    "Full-resolution argmax differs from official full_res_semantic_pred() output "
+                    f"(mismatches={len(diff_idx)}, max_prob_gap={max_gap:.6f})"
+                )
+            full_pred = ref.copy()
     return full_probs, full_pred
 
 
@@ -89,6 +97,41 @@ class FullResRestorer:
 
         self.probs[core_orig_idx] = probs_arr[tile.core_mask]
         self.pred[core_orig_idx] = pred_arr[tile.core_mask].astype(np.int16)
+        self.assigned[core_orig_idx] = True
+
+    def scatter_core(
+        self,
+        tile: TileSpec,
+        core_probs: np.ndarray,
+        core_pred: np.ndarray | None = None,
+    ) -> None:
+        """Scatter pre-sliced core-cell predictions into the global [N, C] buffer."""
+        probs_arr = np.asarray(core_probs, dtype=np.float16)
+        core_orig_idx = tile.halo_indices[tile.core_mask]
+        expected_shape = (len(core_orig_idx), self.num_classes)
+        if probs_arr.shape != expected_shape:
+            raise RestorationError(
+                f"Tile {tile.tile_id} core probs shape mismatch: expected {expected_shape}, got {probs_arr.shape}"
+            )
+        if not np.all(np.isfinite(probs_arr)):
+            raise RestorationError(f"Tile {tile.tile_id} contains non-finite core probabilities")
+
+        if core_pred is not None:
+            pred_arr = np.asarray(core_pred, dtype=np.uint8)
+            if pred_arr.shape != (len(core_orig_idx),):
+                raise RestorationError(
+                    f"Tile {tile.tile_id} core pred shape mismatch: got {pred_arr.shape}"
+                )
+        else:
+            pred_arr = np.argmax(probs_arr, axis=1).astype(np.uint8)
+
+        if np.any(self.assigned[core_orig_idx]):
+            raise RestorationError(
+                f"Tile {tile.tile_id} attempts to overwrite already-assigned core indices"
+            )
+
+        self.probs[core_orig_idx] = probs_arr
+        self.pred[core_orig_idx] = pred_arr.astype(np.int16)
         self.assigned[core_orig_idx] = True
 
     def finalize(self) -> tuple[np.ndarray, np.ndarray]:

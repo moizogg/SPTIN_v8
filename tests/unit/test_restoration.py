@@ -72,3 +72,30 @@ def test_full_res_restorer_rejects_missing_points_and_double_writes() -> None:
 
     with pytest.raises(RestorationError, match="overwrite already-assigned"):
         restorer.scatter_tile(tiles[0], tile0_probs)
+
+
+@pytest.mark.unit
+def test_restore_from_spt_indices_handles_fp16_tie_but_rejects_index_error() -> None:
+    """Near-exact float16 ties pass matching official pred; genuine mismatches raise RestorationError."""
+    probs_l1 = np.array(
+        [
+            [0.01, 0.49995, 0.49995, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [0.90, 0.10, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        ],
+        dtype=np.float32,
+    )
+    s01 = np.array([0, 1], dtype=np.int64)
+    s_raw0 = np.array([0, 0, 1], dtype=np.int64)
+
+    # Simulate official full_res_semantic_pred choosing class 2 on exact float32 tie at L1=0
+    official_tie_pred = np.array([2, 2, 0], dtype=np.uint8)
+    full_probs, full_pred = restore_from_spt_indices(
+        probs_l1, s01, s_raw0, official_full_res_pred=official_tie_pred
+    )
+    assert full_probs.dtype == np.float16
+    assert np.array_equal(full_pred, official_tie_pred)
+
+    # Genuine mismatch (class 1 vs 0 at L1=1 with gap 0.80) must fail loudly
+    bad_official = np.array([2, 2, 1], dtype=np.uint8)
+    with pytest.raises(RestorationError, match="max_prob_gap="):
+        restore_from_spt_indices(probs_l1, s01, s_raw0, official_full_res_pred=bad_official)
