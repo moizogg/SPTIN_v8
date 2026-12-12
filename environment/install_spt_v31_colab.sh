@@ -125,7 +125,7 @@ echo "=== [4/6] Installing pinned PyTorch 2.2.0+cu121, PyG 2.3.0, NumPy 1.26.4, 
     plotly==5.9.0 \
     matplotlib seaborn wandb gdown "huggingface_hub>=0.34" \
     hydra-core hydra-colorlog hydra-submitit-launcher pytorch-lightning pyrootutils \
-    torch_tb_profiler ipywidgets ipyfilechooser open3d \
+    torch_tb_profiler ipywidgets ipyfilechooser open3d gitpython \
     numba h5py plyfile colorhash "rich<=14.0" "laspy[lazrs]>=2.5" pyyaml scipy scikit-learn
 # Re-enforce NumPy <2 in case a transitive dependency bumped it (fixes torch 2.2.0 _ARRAY_API crash)
 "${MAMBA_BIN}" run -p "${ENV_PREFIX}" python -m pip install --no-cache-dir "numpy==1.26.4"
