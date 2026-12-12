@@ -126,3 +126,111 @@ def test_roof_refinement_respects_unknown_hag_nan() -> None:
     )
     assert res.plane_count >= 2
     assert np.mean(res.refined_building_mask[:n_flat]) > 0.85
+
+
+@pytest.mark.unit
+def test_lower_wall_attached_down_to_ground_under_roof() -> None:
+    """Vertical facade walls under an accepted roof are recovered down to HAG=0.30 m; distant fences stay excluded."""
+    rx, ry = np.meshgrid(np.linspace(0.0, 6.0, 13), np.linspace(0.0, 5.0, 11))
+    roof = np.column_stack([rx.ravel(), ry.ravel(), np.full(rx.size, 6.0)])
+
+    wy, wz = np.meshgrid(np.linspace(0.0, 5.0, 11), np.linspace(0.4, 5.6, 14))
+    wall = np.column_stack([np.zeros(wy.size), wy.ravel(), wz.ravel()])
+
+    fy, fz = np.meshgrid(np.linspace(0.0, 5.0, 11), np.linspace(0.4, 1.8, 5))
+    fence = np.column_stack([np.full(fy.size, 20.0), fy.ravel(), fz.ravel()])
+
+    xyz = np.vstack([roof, wall, fence])
+    n = len(xyz)
+    hag = xyz[:, 2].astype(np.float32)
+    hag_valid = np.ones(n, dtype=np.uint8)
+    dales_bldg = np.full(n, 0.80, dtype=np.float32)
+    ones = np.ones(n, dtype=np.uint8)
+    pca = compute_local_pca_features(xyz, knn=10)
+
+    res = refine_building_roofs(
+        xyz, hag, hag_valid, pca, dales_bldg, ones, ones, GeometryConfig(), has_valid_returns=True
+    )
+    wall_mask = res.refined_building_mask[len(roof) : len(roof) + len(wall)]
+    lower_wall = wall_mask[wall[:, 2] < 2.0]
+    fence_mask = res.refined_building_mask[len(roof) + len(wall) :]
+
+    assert len(lower_wall) > 0
+    assert np.mean(lower_wall) > 0.85
+    assert not np.any(fence_mask)
+
+
+@pytest.mark.unit
+def test_gabled_roof_subfacets_merged_before_area_gate() -> None:
+    """Adjacent pitched roof slopes (<10 m^2 each, >=10 m^2 combined) merge into one building object."""
+    lx, ly = np.meshgrid(np.linspace(0.0, 1.8, 7), np.linspace(0.0, 2.8, 9))
+    left_slope = np.column_stack([lx.ravel(), ly.ravel(), 5.0 + 0.466 * lx.ravel()])
+
+    rx, ry = np.meshgrid(np.linspace(2.1, 3.9, 7), np.linspace(0.0, 2.8, 9))
+    right_slope = np.column_stack([rx.ravel(), ry.ravel(), 5.0 + 0.466 * (4.0 - rx.ravel())])
+
+    # Isolated 6 m^2 planar patch (< 10 m^2) far away -> must stay rejected
+    ix, iy = np.meshgrid(np.linspace(20.0, 21.8, 7), np.linspace(0.0, 2.8, 9))
+    isolated_patch = np.column_stack([ix.ravel(), iy.ravel(), np.full(ix.size, 5.0)])
+
+    xyz = np.vstack([left_slope, right_slope, isolated_patch])
+    n = len(xyz)
+    hag = xyz[:, 2].astype(np.float32)
+    hag_valid = np.ones(n, dtype=np.uint8)
+    dales_bldg = np.full(n, 0.85, dtype=np.float32)
+    ones = np.ones(n, dtype=np.uint8)
+    pca = compute_local_pca_features(xyz, knn=8)
+
+    res = refine_building_roofs(
+        xyz, hag, hag_valid, pca, dales_bldg, ones, ones, GeometryConfig(), has_valid_returns=True
+    )
+    n_gable = len(left_slope) + len(right_slope)
+    gable_ids = set(res.roof_object_id[:n_gable].tolist()) - {0}
+
+    assert res.diagnostics["building_count"] == 1
+    assert res.plane_count == 2
+    assert len(gable_ids) == 1
+    assert np.mean(res.refined_building_mask[:n_gable]) > 0.90
+    assert not np.any(res.refined_building_mask[n_gable:])
+
+
+@pytest.mark.unit
+def test_rgb_excess_green_strips_zero_return_canopy_and_protects_roofs() -> None:
+    """In zero-return RGB mode, Excess Green foliage above roofs is stripped while neutral grey roofs remain intact."""
+    rng = np.random.default_rng(303)
+    fx, fy = np.meshgrid(np.linspace(0.0, 6.0, 13), np.linspace(0.0, 5.0, 11))
+    roof = np.column_stack([fx.ravel(), fy.ravel(), np.full(fx.size, 6.0)])
+    foliage = np.column_stack(
+        [
+            rng.uniform(2.0, 4.0, 24),
+            rng.uniform(1.5, 3.5, 24),
+            rng.uniform(6.8, 8.0, 24),
+        ]
+    )
+    xyz = np.vstack([roof, foliage])
+    n = len(xyz)
+    hag = xyz[:, 2].astype(np.float32)
+    hag_valid = np.ones(n, dtype=np.uint8)
+    dales_bldg = np.full(n, 0.75, dtype=np.float32)
+    dales_bldg[len(roof) :] = 0.55
+    zeros = np.zeros(n, dtype=np.uint8)
+    rgb = np.full((n, 3), [28000, 27000, 26000], dtype=np.uint16)
+    rgb[len(roof) :] = [10000, 45000, 10000]  # Strong green leaves
+    pca = compute_local_pca_features(xyz, knn=10)
+
+    res = refine_building_roofs(
+        xyz,
+        hag,
+        hag_valid,
+        pca,
+        dales_bldg,
+        zeros,
+        zeros,
+        GeometryConfig(),
+        has_valid_returns=False,
+        rgb=rgb,
+    )
+    assert res.diagnostics["green_veg_points"] == len(foliage)
+    assert np.mean(res.refined_building_mask[: len(roof)]) > 0.90
+    assert np.mean(res.overhang_veg_mask[len(roof) :]) > 0.80
+    assert not np.any(res.refined_building_mask[len(roof) :])

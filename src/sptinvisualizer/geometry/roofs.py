@@ -47,6 +47,59 @@ def _fit_plane_svd(pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return centroid, normal
 
 
+def _compute_green_veg_mask(rgb: np.ndarray | None, n: int) -> np.ndarray:
+    """Detect green foliage via Excess Green (ExG = 2G - R - B) on 8/16-bit or normalized RGB."""
+    if rgb is None or len(rgb) != n or n == 0:
+        return np.zeros(n, dtype=bool)
+    rgb_f = np.asarray(rgb, dtype=np.float32)
+    max_val = float(np.max(rgb_f))
+    if max_val > 255.0:
+        rgb_f = rgb_f / 65535.0
+    elif max_val > 1.0:
+        rgb_f = rgb_f / 255.0
+    rgb_f = np.clip(rgb_f, 0.0, 1.0)
+    r, g, b = rgb_f[:, 0], rgb_f[:, 1], rgb_f[:, 2]
+    exg = (2.0 * g) - r - b
+    return (exg >= 0.14) & (g > (r + 0.04)) & (g > (b + 0.04))
+
+
+def _group_touching_facets(
+    xyz: np.ndarray,
+    facets: list[tuple[np.ndarray, np.ndarray, np.ndarray]],
+    connect_radius_m: float = 1.5,
+) -> list[list[int]]:
+    """Group candidate planar roof facets whose 3D inlier sets touch within connect_radius_m."""
+    m = len(facets)
+    if m == 0:
+        return []
+    trees = [cKDTree(xyz[f[0]]) for f in facets]
+    adj: list[list[int]] = [[] for _ in range(m)]
+    for i in range(m):
+        for j in range(i + 1, m):
+            hits = trees[i].query_ball_tree(trees[j], r=connect_radius_m)
+            if any(len(h) > 0 for h in hits):
+                adj[i].append(j)
+                adj[j].append(i)
+
+    visited = [False] * m
+    groups: list[list[int]] = []
+    for i in range(m):
+        if visited[i]:
+            continue
+        visited[i] = True
+        q: deque[int] = deque([i])
+        grp: list[int] = [i]
+        while q:
+            cur = q.popleft()
+            for nb in adj[cur]:
+                if not visited[nb]:
+                    visited[nb] = True
+                    q.append(nb)
+                    grp.append(nb)
+        groups.append(grp)
+    return groups
+
+
 def refine_building_roofs(
     xyz: np.ndarray,
     hag: np.ndarray,
@@ -59,6 +112,7 @@ def refine_building_roofs(
     *,
     has_valid_returns: bool = True,
     start_object_id: int = 1,
+    rgb: np.ndarray | None = None,
 ) -> RoofRefinementResult:
     """Refine building roof planes via valid-HAG gate, smoothness region growing, and overhang removal."""
     n = len(xyz)
@@ -87,11 +141,14 @@ def refine_building_roofs(
         pca.planarity[unknown_hag_mask] >= 0.60
     )
 
+    green_veg_mask = _compute_green_veg_mask(rgb, n)
+
     seed_mask = (
         elev_gate
         & (pca.planarity >= 0.45)
         & (pca.verticality <= 0.65)
         & ((dales_building_prob >= 0.35) | (pca.planarity >= 0.70))
+        & ((~green_veg_mask) | (dales_building_prob >= 0.85))
     )
     seed_idx = np.flatnonzero(seed_mask)
 
@@ -138,84 +195,111 @@ def refine_building_roofs(
             components.append(seed_idx[np.array(comp, dtype=np.int64)])
 
     xyz_xy_tree = cKDTree(xyz[:, :2])
+    wall_elev_gate = np.zeros(n, dtype=bool)
+    wall_elev_gate[valid_hag_mask] = hag[valid_hag_mask] >= 0.30
+    wall_elev_gate[unknown_hag_mask] = (dales_building_prob[unknown_hag_mask] >= 0.55) & (
+        pca.planarity[unknown_hag_mask] >= 0.55
+    )
     wall_candidates = (
-        elev_gate
+        wall_elev_gate
         & (np.abs(pca.normals[:, 2]) < 0.30)
         & (pca.planarity > 0.45)
+        & ((~green_veg_mask) | (dales_building_prob >= 0.85))
     )
+
+    candidate_facets: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+    for comp_idx in components:
+        centroid, normal = _fit_plane_svd(xyz[comp_idx])
+        if abs(float(normal[2])) < 0.35:
+            # Exclude vertical wall fragments from roof facets; handled by wall attachment below.
+            continue
+        signed_d = (xyz[comp_idx] - centroid) @ normal
+        inliers = comp_idx[np.abs(signed_d) <= cfg.roof_plane_dist_m]
+        if len(inliers) < 10 or (len(inliers) / max(len(comp_idx), 1)) < 0.50:
+            continue
+        candidate_facets.append((inliers, centroid, normal))
+
+    building_groups = _group_touching_facets(xyz, candidate_facets, connect_radius_m=1.5)
 
     next_obj_id = int(start_object_id)
     accepted_planes = 0
+    accepted_buildings = 0
 
-    for comp_idx in components:
-        centroid, normal = _fit_plane_svd(xyz[comp_idx])
-        signed_d = (xyz[comp_idx] - centroid) @ normal
-        inliers = comp_idx[np.abs(signed_d) <= cfg.roof_plane_dist_m]
-        if len(inliers) < 10:
-            continue
-
-        area_m2 = _estimate_footprint_area_m2(xyz[inliers, :2], cell_m=1.0)
+    for grp in building_groups:
+        group_inliers = np.unique(np.concatenate([candidate_facets[idx][0] for idx in grp]))
+        area_m2 = _estimate_footprint_area_m2(xyz[group_inliers, :2], cell_m=1.0)
         if area_m2 < cfg.roof_min_area_m2:
             continue
 
         if next_obj_id >= CC_MAX_SAFE_INT:
             raise ValueError("object_id exceeded CloudCompare < 2^24 limit")
 
-        accepted_planes += 1
+        accepted_buildings += 1
         obj_id = next_obj_id
         next_obj_id += 1
 
-        # Expand plane inliers to include nearby roof-edge points within plane distance tolerance
-        # (recovers roof edges where local PCA knn mixed with adjacent walls)
-        inlier_xy_tree = cKDTree(xyz[inliers, :2])
-        edge_cand_mask = np.zeros(n, dtype=bool)
-        for p_idx_list in inlier_xy_tree.query_ball_tree(xyz_xy_tree, r=1.2):
-            edge_cand_mask[p_idx_list] = True
-        edge_cand_idx = np.flatnonzero(
-            edge_cand_mask
-            & (elev_gate | (unknown_hag_mask & (dales_building_prob >= 0.65)))
-            & (~overhang_mask)
-            & (np.abs(pca.normals[:, 2]) >= 0.30)
-            & (np.abs((xyz - centroid) @ normal) <= cfg.roof_plane_dist_m)
-        )
-        all_plane_inliers = np.unique(np.concatenate([inliers, edge_cand_idx]))
+        group_plane_inliers: list[np.ndarray] = []
+        for idx in grp:
+            inliers, centroid, normal = candidate_facets[idx]
+            accepted_planes += 1
 
-        refined_mask[all_plane_inliers] = True
-        roof_object_id[all_plane_inliers] = obj_id
-        building_likelihood[all_plane_inliers] = np.maximum(
-            building_likelihood[all_plane_inliers],
-            np.clip(0.55 + 0.45 * pca.planarity[all_plane_inliers], 0.0, 1.0),
-        )
+            # Expand plane inliers to include nearby roof-edge points within plane distance tolerance
+            # (recovers roof edges where local PCA knn mixed with adjacent walls)
+            inlier_xy_tree = cKDTree(xyz[inliers, :2])
+            edge_cand_mask = np.zeros(n, dtype=bool)
+            for p_idx_list in inlier_xy_tree.query_ball_tree(xyz_xy_tree, r=1.2):
+                edge_cand_mask[p_idx_list] = True
+            edge_cand_idx = np.flatnonzero(
+                edge_cand_mask
+                & (elev_gate | (unknown_hag_mask & (dales_building_prob >= 0.65)))
+                & (~overhang_mask)
+                & ((~green_veg_mask) | (dales_building_prob >= 0.85))
+                & (np.abs(pca.normals[:, 2]) >= 0.30)
+                & (np.abs((xyz - centroid) @ normal) <= cfg.roof_plane_dist_m)
+            )
+            all_plane_inliers = np.unique(np.concatenate([inliers, edge_cand_idx]))
+            group_plane_inliers.append(all_plane_inliers)
 
-        # Overhanging vegetation removal above the fitted roof plane
-        inlier_xy_tree = cKDTree(xyz[all_plane_inliers, :2])
-        nearby_mask = np.zeros(n, dtype=bool)
-        for p_idx_list in inlier_xy_tree.query_ball_tree(xyz_xy_tree, r=1.0):
-            nearby_mask[p_idx_list] = True
-        nearby_mask[all_plane_inliers] = False
+            refined_mask[all_plane_inliers] = True
+            roof_object_id[all_plane_inliers] = obj_id
+            building_likelihood[all_plane_inliers] = np.maximum(
+                building_likelihood[all_plane_inliers],
+                np.clip(0.55 + 0.45 * pca.planarity[all_plane_inliers], 0.0, 1.0),
+            )
 
-        nearby_idx = np.flatnonzero(nearby_mask)
-        if len(nearby_idx) > 0:
-            above_dist = (xyz[nearby_idx] - centroid) @ normal
-            is_above = above_dist > cfg.roof_overhang_dist_m
-            if has_valid_returns:
-                return_veg = (return_number[nearby_idx] == 1) & (number_of_returns[nearby_idx] > 1)
-                geom_veg = (pca.scattering[nearby_idx] >= 0.20) & (pca.planarity[nearby_idx] < 0.45)
-                is_overhang = is_above & (return_veg | geom_veg)
-            else:
-                # Zero-return regime (Sample PCD las.las): rely strictly on non-planar scattering
-                is_overhang = is_above & (pca.planarity[nearby_idx] < 0.45) & (
-                    pca.scattering[nearby_idx] >= 0.15
-                )
-            overhang_idx = nearby_idx[is_overhang]
-            overhang_mask[overhang_idx] = True
-            refined_mask[overhang_idx] = False
-            building_likelihood[overhang_idx] = np.minimum(building_likelihood[overhang_idx], 0.15)
+            # Overhanging vegetation removal above the fitted roof plane
+            inlier_xy_tree = cKDTree(xyz[all_plane_inliers, :2])
+            nearby_mask = np.zeros(n, dtype=bool)
+            for p_idx_list in inlier_xy_tree.query_ball_tree(xyz_xy_tree, r=1.0):
+                nearby_mask[p_idx_list] = True
+            nearby_mask[all_plane_inliers] = False
 
-        # Wall connectivity: attach nearby vertical planar wall points below roof top
-        roof_z_max = float(np.max(xyz[all_plane_inliers, 2]))
+            nearby_idx = np.flatnonzero(nearby_mask)
+            if len(nearby_idx) > 0:
+                above_dist = (xyz[nearby_idx] - centroid) @ normal
+                is_above = above_dist > cfg.roof_overhang_dist_m
+                rgb_veg = green_veg_mask[nearby_idx] & (pca.planarity[nearby_idx] < 0.65)
+                if has_valid_returns:
+                    return_veg = (return_number[nearby_idx] == 1) & (number_of_returns[nearby_idx] > 1)
+                    geom_veg = (pca.scattering[nearby_idx] >= 0.20) & (pca.planarity[nearby_idx] < 0.45)
+                    is_overhang = is_above & (return_veg | geom_veg | rgb_veg)
+                else:
+                    # Zero-return regime (Sample PCD las.las): scattering + RGB Excess Green guard
+                    is_overhang = is_above & (
+                        ((pca.planarity[nearby_idx] < 0.45) & (pca.scattering[nearby_idx] >= 0.15))
+                        | rgb_veg
+                    )
+                overhang_idx = nearby_idx[is_overhang]
+                overhang_mask[overhang_idx] = True
+                refined_mask[overhang_idx] = False
+                building_likelihood[overhang_idx] = np.minimum(building_likelihood[overhang_idx], 0.15)
+
+        # Wall connectivity: attach nearby vertical planar wall points down to HAG >= 0.30 m
+        combined_inliers = np.unique(np.concatenate(group_plane_inliers))
+        roof_z_max = float(np.max(xyz[combined_inliers, 2]))
+        grp_xy_tree = cKDTree(xyz[combined_inliers, :2])
         wall_near = np.zeros(n, dtype=bool)
-        for p_idx_list in inlier_xy_tree.query_ball_tree(xyz_xy_tree, r=1.2):
+        for p_idx_list in grp_xy_tree.query_ball_tree(xyz_xy_tree, r=1.2):
             wall_near[p_idx_list] = True
         wall_idx = np.flatnonzero(
             wall_near
@@ -233,9 +317,11 @@ def refine_building_roofs(
         "total_points": n,
         "seed_count": int(len(seed_idx)),
         "component_count": len(components),
+        "building_count": accepted_buildings,
         "accepted_planes": accepted_planes,
         "refined_building_points": int(np.sum(refined_mask)),
         "overhang_veg_points": int(np.sum(overhang_mask)),
+        "green_veg_points": int(np.sum(green_veg_mask)),
         "has_valid_returns": bool(has_valid_returns),
     }
     return RoofRefinementResult(

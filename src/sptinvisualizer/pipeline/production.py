@@ -256,6 +256,7 @@ def run_production_pipeline(
             cfg.geometry,
             has_valid_returns=audit.has_valid_returns,
             start_object_id=1,
+            rgb=raw_rgb,
         )
         specialist_status["geometry_roofs"] = "OK"
     except Exception as exc:
