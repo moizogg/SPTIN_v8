@@ -32,15 +32,36 @@ if [[ ! -d "${ENV_PREFIX}" ]]; then
         "cuda-toolkit=12.1.1" \
         "cuda-nvcc=12.1.*" \
         "cuda-cudart-dev=12.1.*" \
+        "libcusparse-dev" \
+        "libcublas-dev" \
+        "libcusolver-dev" \
+        "libcurand-dev" \
+        "libcufft-dev" \
         "numpy==1.26.4" \
         git ninja pip "setuptools<70" wheel
 fi
 
-# Self-heal existing envs where nvcc was missing or resolved to host CUDA 13.x
-if [[ ! -x "${ENV_PREFIX}/bin/nvcc" ]] || ! "${ENV_PREFIX}/bin/nvcc" --version | grep -q "release 12\.1"; then
+# Self-heal existing envs where nvcc was missing, wrong version, or CUDA dev headers (cusparse.h) are missing
+if [[ ! -x "${ENV_PREFIX}/bin/nvcc" ]] \
+   || ! "${ENV_PREFIX}/bin/nvcc" --version | grep -q "release 12\.1" \
+   || { [[ ! -f "${ENV_PREFIX}/include/cusparse.h" ]] && [[ ! -f "${ENV_PREFIX}/targets/x86_64-linux/include/cusparse.h" ]]; }; then
     "${MAMBA_BIN}" install -y -p "${ENV_PREFIX}" \
         -c nvidia/label/cuda-12.1.1 -c nvidia -c conda-forge --override-channels \
-        "cuda-toolkit=12.1.1" "cuda-nvcc=12.1.*" "cuda-cudart-dev=12.1.*"
+        "cuda-toolkit=12.1.1" "cuda-nvcc=12.1.*" "cuda-cudart-dev=12.1.*" \
+        "libcusparse-dev" "libcublas-dev" "libcusolver-dev" "libcurand-dev" "libcufft-dev"
+fi
+
+# Ensure conda targets/x86_64-linux/include headers (e.g. cusparse.h) are visible under ${ENV_PREFIX}/include for nvcc
+if [[ -d "${ENV_PREFIX}/targets/x86_64-linux/include" ]]; then
+    mkdir -p "${ENV_PREFIX}/include"
+    for hdr in "${ENV_PREFIX}/targets/x86_64-linux/include/"*; do
+        base="$(basename "${hdr}")"
+        [[ -e "${ENV_PREFIX}/include/${base}" ]] || ln -s "${hdr}" "${ENV_PREFIX}/include/${base}"
+    done
+fi
+if [[ ! -f "${ENV_PREFIX}/include/cusparse.h" ]]; then
+    echo "ERROR: Expected cusparse.h under ${ENV_PREFIX}/include/" >&2
+    exit 1
 fi
 
 NVCC_VER="$("${ENV_PREFIX}/bin/nvcc" --version)"
@@ -101,6 +122,9 @@ if ! "${MAMBA_BIN}" run -p "${ENV_PREFIX}" python -c "import frnn" >/dev/null 2>
         CXX="${CXX}" \
         CUDAHOSTCXX="${CXX}" \
         TORCH_CUDA_ARCH_LIST="7.5" \
+        CPATH="${ENV_PREFIX}/targets/x86_64-linux/include:${ENV_PREFIX}/include:${CPATH:-}" \
+        CPLUS_INCLUDE_PATH="${ENV_PREFIX}/targets/x86_64-linux/include:${ENV_PREFIX}/include:${CPLUS_INCLUDE_PATH:-}" \
+        LIBRARY_PATH="${ENV_PREFIX}/targets/x86_64-linux/lib:${ENV_PREFIX}/lib:${LIBRARY_PATH:-}" \
         PATH="${ENV_PREFIX}/bin:${PATH}" \
         python -m pip install -v --no-build-isolation --no-deps "${FRNN_DIR}/external/prefix_sum"
     "${MAMBA_BIN}" run -p "${ENV_PREFIX}" env -u CUDA_PATH \
@@ -110,6 +134,9 @@ if ! "${MAMBA_BIN}" run -p "${ENV_PREFIX}" python -c "import frnn" >/dev/null 2>
         CXX="${CXX}" \
         CUDAHOSTCXX="${CXX}" \
         TORCH_CUDA_ARCH_LIST="7.5" \
+        CPATH="${ENV_PREFIX}/targets/x86_64-linux/include:${ENV_PREFIX}/include:${CPATH:-}" \
+        CPLUS_INCLUDE_PATH="${ENV_PREFIX}/targets/x86_64-linux/include:${ENV_PREFIX}/include:${CPLUS_INCLUDE_PATH:-}" \
+        LIBRARY_PATH="${ENV_PREFIX}/targets/x86_64-linux/lib:${ENV_PREFIX}/lib:${LIBRARY_PATH:-}" \
         PATH="${ENV_PREFIX}/bin:${PATH}" \
         python -m pip install -v --no-build-isolation --no-deps "${FRNN_DIR}"
 fi
