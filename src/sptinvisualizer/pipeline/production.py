@@ -154,23 +154,37 @@ def run_production_pipeline(
         )
         cache_hits["preprocessing"] = True
     else:
-        anom = compute_anomaly_flags(xyz, cfg.preprocessing)
-        g_res = classify_ground_evidence(
-            xyz,
-            ret_num,
-            num_ret,
-            anom.anomaly_flag,
-            cfg.preprocessing,
-            has_valid_returns=audit.has_valid_returns,
+        base_pre_key = stage_cache_key(
+            audit.sha256,
+            "preprocessing_v8",
+            cfg_sha,
+            extra={"has_valid_returns": audit.has_valid_returns},
         )
-        dtm_path = cache.entry_dir("preprocessing_prod", pre_key) / "dtm_idw.tif"
-        hag_res = compute_robust_hag(xyz, g_res.smrf_mask, cfg.preprocessing, dtm_path=dtm_path)
+        if cache.exists("preprocessing", base_pre_key):
+            base_arrs, _ = cache.load_arrays("preprocessing", base_pre_key)
+            anomaly_flag = base_arrs["anomaly_flag"]
+            smrf_mask = base_arrs["smrf_mask"]
+            csf_mask = base_arrs["csf_mask"]
+            hag = base_arrs["hag"]
+            hag_valid = base_arrs["hag_valid"]
+        else:
+            anom = compute_anomaly_flags(xyz, cfg.preprocessing)
+            g_res = classify_ground_evidence(
+                xyz,
+                ret_num,
+                num_ret,
+                anom.anomaly_flag,
+                cfg.preprocessing,
+                has_valid_returns=audit.has_valid_returns,
+            )
+            dtm_path = cache.entry_dir("preprocessing_prod", pre_key) / "dtm_idw.tif"
+            hag_res = compute_robust_hag(xyz, g_res.smrf_mask, cfg.preprocessing, dtm_path=dtm_path)
+            anomaly_flag = anom.anomaly_flag
+            smrf_mask = g_res.smrf_mask
+            csf_mask = g_res.csf_mask
+            hag = hag_res.hag
+            hag_valid = hag_res.hag_valid
         pca = compute_local_pca_features(xyz, knn=cfg.preprocessing.pca_knn)
-        anomaly_flag = anom.anomaly_flag
-        smrf_mask = g_res.smrf_mask
-        csf_mask = g_res.csf_mask
-        hag = hag_res.hag
-        hag_valid = hag_res.hag_valid
         cache.save_arrays(
             "preprocessing_prod",
             pre_key,
