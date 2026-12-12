@@ -34,11 +34,11 @@ def test_notebook_schema_and_code_cells_parse() -> None:
         ]
         ast.parse("\n".join(cleaned_lines), filename=cell.get("id", "<cell>"))
 
-    # Ensure baseline export cell exports V8_Baseline.las and does NOT mislabel it Production.las
+    # Ensure baseline export cell exports *_V8_Baseline.las and does NOT mislabel it *_V8_Production.las
     baseline_cell = next(c for c in cells if c.get("id") == "cell-10-baseline-export")
     baseline_src = "".join(baseline_cell["source"])
-    assert "Sample_PCD_las_V8_Baseline.las" in baseline_src
-    assert "Sample_PCD_las_V8_Production.las" not in baseline_src
+    assert "_V8_Baseline.las" in baseline_src
+    assert "_V8_Production.las" not in baseline_src
 
 
 @pytest.mark.integration
