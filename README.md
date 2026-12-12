@@ -4,6 +4,7 @@ Clean-slate, point-preserving ASPRS LAS 1.4 semantic classification pipeline eng
 
 - **GitHub Repository:** https://github.com/moizogg/SPTIN_v8
 - **Open Colab Notebook:** https://colab.research.google.com/github/moizogg/SPTIN_v8/blob/main/notebooks/SPTinVisualizer_v8_Production.ipynb
+- **Step-by-Step Colab T4 Guide:** [`COLAB_GUIDE.md`](COLAB_GUIDE.md)
 
 ## Architecture Overview
 
@@ -28,6 +29,7 @@ Run the isolated `env-geo-pdal` test suite (verifies LAS preservation, PDAL prep
 *(GPU tests remain skipped with `NOT TESTED` until run on a live CUDA runtime. See [`EXECUTION_REPORT.md`](EXECUTION_REPORT.md) for verified local results.)*
 
 ### 2. Google Colab T4 GPU Production Run
+See [`COLAB_GUIDE.md`](COLAB_GUIDE.md) for the complete walkthrough, Drive output backup, CloudCompare class legend, and troubleshooting. Quick launch:
 1. Open [`notebooks/SPTinVisualizer_v8_Production.ipynb`](https://colab.research.google.com/github/moizogg/SPTIN_v8/blob/main/notebooks/SPTinVisualizer_v8_Production.ipynb) directly in Google Colab on a **T4 GPU** runtime (`16 GB` VRAM).
 2. Cell `03` automatically clones `https://github.com/moizogg/SPTIN_v8.git` (`main`) and mounts Google Drive; run Cells `1–10` to provision `env-spt-v31` + `env-geo-pdal`, verify `spt-2_dales.ckpt`, run halo-tiled inference with official `full_res_semantic_pred()`, and export `Sample_PCD_las_V8_Baseline.las`.
 3. Optionally evaluate Gate 8A/8B (`environment/install_gridnet_colab.sh`) and run Cells `11–12` to generate `Sample_PCD_las_V8_Production.las` (`579,034` preserved points, 7 Extra Bytes, GeoJSON/DXF vectors).
