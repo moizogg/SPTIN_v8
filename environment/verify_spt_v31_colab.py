@@ -94,6 +94,13 @@ def main() -> int:
             f"SPT repo commit mismatch: expected {EXPECTED_SPT_COMMIT}, got {head_sha}"
         )
 
+    spt_str = str(args.spt_repo.resolve())
+    if spt_str not in sys.path:
+        sys.path.insert(0, spt_str)
+    from src.data import Data  # noqa: F401
+    from src.transforms import instantiate_transforms  # noqa: F401
+    checks["spt_src_imports"] = True
+
     report["checks"] = checks
     report["passed"] = bool(checks["cuda_available"] and checks["gpu_matmul_finite"])
 
