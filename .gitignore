@@ -1,0 +1,44 @@
+# Byte-compiled / Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual / micromamba environments
+.venv/
+venv/
+env/
+micromamba/
+.micromamba/
+
+# Large binary artifacts, checkpoints, caches, and outputs (never commit)
+checkpoints/
+cache/
+artifacts/
+logs/
+*.las
+*.laz
+*.ckpt
+*.pth
+*.pt
+*.safetensors
+*.tif
+*.tiff
+*.npy
+*.npz
+*.h5
+*.hdf5
+*.parquet
+*.wdp
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

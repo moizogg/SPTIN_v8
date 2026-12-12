@@ -1,0 +1,136 @@
+{
+  "manifest_version": "1.0.0",
+  "verified_date": "2026-12-12",
+  "models": {
+    "spt_v31_dales": {
+      "role": "primary_general_aerial_backbone",
+      "status": "COMPATIBLE_RESEARCH_ONLY_LEGAL_GATED",
+      "repo_url": "https://github.com/drprojects/superpoint_transformer",
+      "git_ref": "v3.1",
+      "git_ref_type": "branch",
+      "commit_sha": "fe3787fd4415a2e3c04915e9bec0e2d24fc1f7a6",
+      "checkpoint_hub": "https://huggingface.co/superpoint-transformer/checkpoints",
+      "checkpoint_url": "https://huggingface.co/superpoint-transformer/checkpoints/resolve/main/spt/spt-2_dales.ckpt",
+      "checkpoint_filename": "spt-2_dales.ckpt",
+      "checkpoint_bytes": 1986906,
+      "md5": "0619419a9a25d5517c33bec55cd004e5",
+      "sha256": "fb6555c5ba27423b67fe4359b470a741858e054d3d39538f8757f940780bd686",
+      "config_datamodule": "configs/datamodule/semantic/dales.yaml",
+      "config_experiment": "configs/experiment/semantic/dales_11g.yaml",
+      "required_modalities": ["xyz", "intensity"],
+      "forbidden_modalities": ["nir", "ndvi", "ndwi"],
+      "nir_required": false,
+      "rgb_used": false,
+      "returns_used": false,
+      "partition_hf": ["linearity", "planarity", "scattering", "elevation"],
+      "point_hf": ["intensity", "linearity", "planarity", "scattering", "verticality", "elevation"],
+      "normalization": {
+        "intensity": {
+          "source_file": "src/datasets/dales.py",
+          "clip_min": 0.0,
+          "clip_max": 60000.0,
+          "divisor": 60000.0,
+          "internal_only": true
+        }
+      },
+      "num_classes": 8,
+      "class_names": [
+        "Ground",
+        "Vegetation",
+        "Cars",
+        "Trucks",
+        "Power lines",
+        "Fences",
+        "Poles",
+        "Buildings"
+      ],
+      "parent_only_classes": {
+        "Ground": "Terrain surface",
+        "Poles": "Support structure"
+      },
+      "restoration_api": {
+        "method": "SemanticSegmentationOutput.full_res_semantic_pred",
+        "required_flag": "datamodule.load_full_res_idx=True",
+        "source_file": "src/utils/output_semantic.py"
+      },
+      "environment_pins": {
+        "python_install_sh": "3.8",
+        "torch": "2.2.0",
+        "cuda_supported": ["11.8", "12.1"],
+        "torch_geometric": "2.3.0",
+        "torchmetrics": "0.11.4",
+        "prebuilt_wheels": ["pgeof", "pycut-pursuit", "pygrid-graph", "torch-graph-components"],
+        "compiled_cuda_extensions": ["FRNN"],
+        "skip_optional": ["TorchSparse"]
+      },
+      "licensing": {
+        "code_license": "MIT",
+        "checkpoint_license": "MIT",
+        "training_dataset_license_status": "UNRESOLVED_COMMERCIAL_INCONSISTENCY",
+        "commercial_clearance_obtained": false,
+        "commercial_gate_note": "DALES download page cites CC 3.0 / links CC BY 3.0 while separately stating non-commercial use without contacting authors. Written rights-holder clearance required prior to commercial deployment."
+      }
+    },
+    "spt_gridnet_hd": {
+      "role": "gated_electrical_specialist",
+      "status": "DEFERRED_GATE_8A_8B",
+      "repo_url": "https://huggingface.co/heig-vd-geo/SPT_GridNet-HD_baseline",
+      "git_ref": "main",
+      "git_ref_type": "branch",
+      "checkpoint_url": "https://huggingface.co/heig-vd-geo/SPT_GridNet-HD_baseline/resolve/main/epoch_249.ckpt",
+      "checkpoint_filename": "epoch_249.ckpt",
+      "checkpoint_bytes": 2869460,
+      "sha256": "1e35cff1e9e39f5bef36258d959bf801b5e1a13f6fa6e9e2adb3665617bc98dc",
+      "config_datamodule": "configs/datamodule/semantic/gridnet.yaml",
+      "required_modalities": ["xyz", "rgb"],
+      "forbidden_modalities": ["nir", "ndvi", "ndwi"],
+      "nir_required": false,
+      "intensity_used": false,
+      "returns_used": false,
+      "scan_angle_used": false,
+      "partition_hf": ["rgb", "hsv", "linearity", "planarity", "scattering", "verticality", "elevation"],
+      "point_hf": ["rgb", "hsv", "linearity", "planarity", "scattering", "verticality", "elevation"],
+      "normalization": {
+        "rgb": {
+          "source_file": "src/datasets/gridnet.py",
+          "divisor": 65535.0,
+          "transform": "to_float_rgb"
+        },
+        "intensity_note": "Commented out in configs/datamodule/semantic/gridnet.yaml"
+      },
+      "num_classes": 11,
+      "class_names": [
+        "Pylone",
+        "Conductor cable",
+        "Structural cable",
+        "Insulator",
+        "High vegetation",
+        "Low vegetation",
+        "Herbaceous vegetation",
+        "Rock, gravel, soil",
+        "Impervious soil (Road)",
+        "Water",
+        "Building"
+      ],
+      "restoration_api": {
+        "method": "SemanticSegmentationOutput.full_res_semantic_pred",
+        "required_flag": "datamodule.load_full_res_idx=True",
+        "cli": "inference.py"
+      },
+      "environment_pins": {
+        "python_install_sh": "3.8",
+        "torch": "2.2.0",
+        "cuda_supported": ["11.8", "12.1"],
+        "torch_geometric": "2.3.0",
+        "torchmetrics": "0.11.4",
+        "source_builds_required": ["FRNN", "point_geometric_features", "parallel-cut-pursuit", "grid-graph"],
+        "requires_isolated_env": true
+      },
+      "licensing": {
+        "code_license": "MIT",
+        "checkpoint_license": "MIT",
+        "dataset_license": "CC-BY-4.0"
+      }
+    }
+  }
+}

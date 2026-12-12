@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sptinvisualizer"
+version = "8.0.0.dev0"
+description = "SPTinVisualizer v8 — Clean-Slate Point-Preserving Sparse-ALS LiDAR Classification System"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+license = {text = "MIT"}
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "laspy[lazrs]>=2.5",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"
+markers = [
+    "unit: Fast deterministic unit tests",
+    "integration: Multi-module CPU integration tests",
+    "acceptance: End-to-end deliverable verification tests",
+    "gpu: Requires CUDA NVIDIA GPU runtime (Colab T4)",
+]

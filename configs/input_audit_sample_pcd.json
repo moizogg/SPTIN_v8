@@ -1,0 +1,70 @@
+{
+  "audit_version": "1.0.0",
+  "audit_date": "2026-12-12",
+  "source_path": "C:\\Users\\Moiz\\Downloads\\Sample PCD las.las",
+  "sha256": "122e9126c99b7727d33b24cc6beed3a8191e6d9f30b428766b5e2bd29daa1d12",
+  "file_bytes": 15055111,
+  "las_version": "1.2",
+  "header_size": 227,
+  "offset_to_point_data": 227,
+  "num_vlrs": 0,
+  "crs_vlr_present": false,
+  "system_identifier": "Unreal Engine 4",
+  "generating_software": "LiDAR Point Cloud Plugin",
+  "pdrf": 2,
+  "point_record_length": 26,
+  "point_count": 579034,
+  "trailing_bytes": 0,
+  "scales": [2.384185791015625e-07, 2.384185791015625e-07, 1.4901161193847656e-08],
+  "offsets": [4721467.089260722, 15198265.260292292, 521.3300004553869],
+  "actual_extents_m": {
+    "x_min": 4721467.089260722,
+    "x_max": 4721799.073463261,
+    "y_min": 15198265.001100516,
+    "y_max": 15198574.162251852,
+    "z_min": 521.3300004553869,
+    "z_max": 540.231999544613,
+    "dx_m": 331.984,
+    "dy_m": 309.162,
+    "dz_m": 18.902
+  },
+  "modalities": {
+    "xyz_metric": true,
+    "rgb_16bit": true,
+    "intensity": true,
+    "nir": false,
+    "gps_time": false,
+    "waveform": false
+  },
+  "statistics": {
+    "intensity": {"min": 771, "p01": 1799, "p50": 12593, "p99": 20303, "max": 65535},
+    "red": {"min": 0, "p01": 11565, "p50": 32639, "p99": 57311, "max": 64764},
+    "green": {"min": 0, "p01": 15163, "p50": 32639, "p99": 55512, "max": 65021},
+    "blue": {"min": 0, "p01": 13878, "p50": 28527, "p99": 53713, "max": 65535}
+  },
+  "anomalies_detected": [
+    {
+      "code": "UE4_SCRAMBLED_HEADER_BBOX",
+      "severity": "HIGH",
+      "detail": "Header bbox doubles at byte 179 are ordered (MaxX, MaxY, MaxZ, MinX, MinY, MinZ) instead of ASPRS (MaxX, MinX, MaxY, MinY, MaxZ, MinZ).",
+      "mitigation": "Compute extents from actual points at ingest; repair header min/max on export."
+    },
+    {
+      "code": "ALL_ZERO_RETURN_NUMBERS",
+      "severity": "HIGH",
+      "detail": "ReturnNumber==0 and NumberOfReturns==0 for 100% of 579034 points.",
+      "mitigation": "Set has_valid_returns=False; pass returns='all' to SMRF/CSF and bypass multi-return-only gates."
+    },
+    {
+      "code": "LEGACY_PDRF2_NO_GPS_NO_CRS_VLR",
+      "severity": "MEDIUM",
+      "detail": "LAS 1.2 PDRF 2 has no gps_time and 0 CRS VLRs; ScanAngleRank=0 and Classification=0 for all points.",
+      "mitigation": "Profile A upgrades PDRF 2 -> PDRF 7 with gps_time=0.0 and gps_time_synthesized=true."
+    }
+  ],
+  "export_targets": {
+    "profile_a_target_las_version": "1.4",
+    "profile_a_target_pdrf": 7,
+    "profile_b_target_pdrf": 2
+  }
+}
