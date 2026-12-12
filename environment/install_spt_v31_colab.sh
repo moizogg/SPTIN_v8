@@ -25,35 +25,49 @@ export MAMBA_ROOT_PREFIX="${MAMBA_ROOT}"
 echo "=== [2/6] Provisioning isolated Python 3.10 + GCC 11 + CUDA 12.1.1 env ==="
 if [[ ! -d "${ENV_PREFIX}" ]]; then
     "${MAMBA_BIN}" create -y -p "${ENV_PREFIX}" \
-        -c nvidia/label/cuda-12.1.1 -c nvidia -c conda-forge --override-channels \
+        -c nvidia/label/cuda-12.1.1 -c conda-forge --override-channels \
         python=3.10 \
         "gcc_linux-64=11.*" \
         "gxx_linux-64=11.*" \
         "cuda-toolkit=12.1.1" \
         "cuda-nvcc=12.1.*" \
         "cuda-cudart-dev=12.1.*" \
-        "libcusparse-dev" \
-        "libcublas-dev" \
-        "libcusolver-dev" \
-        "libcurand-dev" \
-        "libcufft-dev" \
+        "libcublas-dev=12.1.*" \
+        "libcusparse-dev=12.1.*" \
+        "libcusolver-dev=11.4.*" \
+        "libcurand-dev=10.3.*" \
+        "libcufft-dev=11.0.*" \
         "numpy==1.26.4" \
         git ninja pip "setuptools<70" wheel
 fi
 
-# Self-heal existing envs where nvcc was missing, wrong version, or CUDA dev headers (cusparse.h) are missing
+# Self-heal existing envs where nvcc/headers are missing or polluted by CUDA 13.x symbols
+_CUBLAS_API_H=""
+if [[ -f "${ENV_PREFIX}/targets/x86_64-linux/include/cublas_api.h" ]]; then
+    _CUBLAS_API_H="${ENV_PREFIX}/targets/x86_64-linux/include/cublas_api.h"
+elif [[ -f "${ENV_PREFIX}/include/cublas_api.h" ]]; then
+    _CUBLAS_API_H="${ENV_PREFIX}/include/cublas_api.h"
+fi
+
 if [[ ! -x "${ENV_PREFIX}/bin/nvcc" ]] \
    || ! "${ENV_PREFIX}/bin/nvcc" --version | grep -q "release 12\.1" \
-   || { [[ ! -f "${ENV_PREFIX}/include/cusparse.h" ]] && [[ ! -f "${ENV_PREFIX}/targets/x86_64-linux/include/cusparse.h" ]]; }; then
+   || { [[ ! -f "${ENV_PREFIX}/include/cusparse.h" ]] && [[ ! -f "${ENV_PREFIX}/targets/x86_64-linux/include/cusparse.h" ]]; } \
+   || [[ -z "${_CUBLAS_API_H}" ]] \
+   || grep -q "cudaEmulationStrategy" "${_CUBLAS_API_H}"; then
+    if [[ -d "${ENV_PREFIX}/include" ]]; then
+        find "${ENV_PREFIX}/include" -maxdepth 1 -type l -delete
+    fi
     "${MAMBA_BIN}" install -y -p "${ENV_PREFIX}" \
-        -c nvidia/label/cuda-12.1.1 -c nvidia -c conda-forge --override-channels \
+        -c nvidia/label/cuda-12.1.1 -c conda-forge --override-channels \
         "cuda-toolkit=12.1.1" "cuda-nvcc=12.1.*" "cuda-cudart-dev=12.1.*" \
-        "libcusparse-dev" "libcublas-dev" "libcusolver-dev" "libcurand-dev" "libcufft-dev"
+        "libcublas-dev=12.1.*" "libcusparse-dev=12.1.*" "libcusolver-dev=11.4.*" \
+        "libcurand-dev=10.3.*" "libcufft-dev=11.0.*"
 fi
 
 # Ensure conda targets/x86_64-linux/include headers (e.g. cusparse.h) are visible under ${ENV_PREFIX}/include for nvcc
 if [[ -d "${ENV_PREFIX}/targets/x86_64-linux/include" ]]; then
     mkdir -p "${ENV_PREFIX}/include"
+    find "${ENV_PREFIX}/include" -maxdepth 1 -type l -delete
     for hdr in "${ENV_PREFIX}/targets/x86_64-linux/include/"*; do
         base="$(basename "${hdr}")"
         [[ -e "${ENV_PREFIX}/include/${base}" ]] || ln -s "${hdr}" "${ENV_PREFIX}/include/${base}"
@@ -61,6 +75,10 @@ if [[ -d "${ENV_PREFIX}/targets/x86_64-linux/include" ]]; then
 fi
 if [[ ! -f "${ENV_PREFIX}/include/cusparse.h" ]]; then
     echo "ERROR: Expected cusparse.h under ${ENV_PREFIX}/include/" >&2
+    exit 1
+fi
+if grep -q "cudaEmulationStrategy" "${ENV_PREFIX}/include/cublas_api.h"; then
+    echo "ERROR: cublas_api.h still contains CUDA 13.x symbols (expected CUDA 12.1.1)" >&2
     exit 1
 fi
 
