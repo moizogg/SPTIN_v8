@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+import gc
 import os
 from pathlib import Path
 import sys
@@ -299,6 +300,8 @@ class DalesSptAdapter:
         cache: StageCache | None = None,
         cache_key: str | None = None,
         audit: LasAuditReport | None = None,
+        max_halo_points: int = 650_000,
+        verbose: bool = True,
     ) -> DalesInferenceResult:
         """Run halo-tiled SPT v3.1 inference and restore 1-to-1 full-resolution probabilities."""
         t0 = time.perf_counter()
@@ -312,6 +315,12 @@ class DalesSptAdapter:
             arrays, meta = cache.load_arrays("dales_spt", cache_key)
             probs = arrays["probs"].astype(np.float16)
             pred = np.argmax(probs, axis=1).astype(np.uint8)
+            if verbose:
+                print(
+                    f"[SPT v3.1] Cache HIT ({cache_key}): {len(probs):,} pts, "
+                    f"{int(meta.get('tile_count', 0))} tiles",
+                    flush=True,
+                )
             return DalesInferenceResult(
                 probs=probs,
                 pred=pred,
@@ -326,11 +335,24 @@ class DalesSptAdapter:
             xyz[:, :2],
             tile_size_m=float(self.tiling_cfg.tile_size_m),
             halo_m=float(self.tiling_cfg.halo_m),
+            max_halo_points=max_halo_points,
         )
+        if verbose:
+            print(
+                f"[SPT v3.1] Planned {len(tiles)} halo tiles for {n:,} pts "
+                f"(tile={self.tiling_cfg.tile_size_m}m, halo={self.tiling_cfg.halo_m}m, "
+                f"max_halo_pts={max_halo_points:,})",
+                flush=True,
+            )
         restorer = FullResRestorer(n_points=n, num_classes=self.spec.num_classes)
         peak_vram_mb = 0.0
 
-        for tile in tiles:
+        torch_mod = None
+        if device.startswith("cuda"):
+            import torch as torch_mod  # type: ignore[no-redef]
+
+        for idx_t, tile in enumerate(tiles, start=1):
+            t_tile = time.perf_counter()
             tile_probs, tile_pred, tile_vram = self.infer_tile_gpu(
                 xyz[tile.halo_indices],
                 raw_intensity[tile.halo_indices],
@@ -338,6 +360,22 @@ class DalesSptAdapter:
             )
             peak_vram_mb = max(peak_vram_mb, tile_vram)
             restorer.scatter_tile(tile, tile_probs, tile_pred)
+            del tile_probs, tile_pred
+
+            if torch_mod is not None and device.startswith("cuda"):
+                torch_mod.cuda.empty_cache()
+            gc.collect()
+
+            if verbose:
+                dt_tile = time.perf_counter() - t_tile
+                elapsed_all = time.perf_counter() - t0
+                eta_min = ((elapsed_all / idx_t) * (len(tiles) - idx_t)) / 60.0
+                print(
+                    f"[SPT v3.1] Tile {idx_t}/{len(tiles)} ({tile.tile_id}): "
+                    f"{len(tile.halo_indices):,} halo ({int(np.sum(tile.core_mask)):,} core) | "
+                    f"{dt_tile:.1f}s | peak VRAM {tile_vram:.0f} MB | ETA {eta_min:.1f}m",
+                    flush=True,
+                )
 
         probs, pred = restorer.finalize()
         elapsed = time.perf_counter() - t0

@@ -137,6 +137,30 @@ def test_halo_tiling_exact_core_bijection_and_halo_overlap() -> None:
     assert any(len(t.halo_indices) > int(np.sum(t.core_mask)) for t in tiles)
 
 
+@pytest.mark.unit
+def test_halo_tiling_adaptive_subdivision_preserves_bijection() -> None:
+    """Dense tiles exceeding max_halo_points split recursively into disjoint core quadrants."""
+    rng = np.random.default_rng(19)
+    # Dense 100m x 100m block (1,200 pts) + sparser neighbor
+    dense = rng.uniform(0.0, 100.0, size=(1200, 2))
+    sparse = rng.uniform(100.0, 200.0, size=(80, 2))
+    xy = np.vstack([dense, sparse])
+    xy[-1] = [200.0, 200.0]
+
+    tiles = plan_halo_tiles(
+        xy,
+        tile_size_m=100.0,
+        halo_m=15.0,
+        max_halo_points=350,
+        min_tile_size_m=20.0,
+    )
+    assert len(tiles) > 5
+    core_all = np.concatenate([t.halo_indices[t.core_mask] for t in tiles])
+    assert len(core_all) == len(xy)
+    assert np.array_equal(np.sort(core_all), np.arange(len(xy), dtype=np.int64))
+    assert len({t.tile_id for t in tiles}) == len(tiles)
+
+
 @pytest.mark.gpu
 def test_dales_gpu_forward_pass_marker() -> None:
     """Real SPT v3.1 GPU forward pass; skipped locally as NOT TESTED until Colab T4 execution."""
