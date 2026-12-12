@@ -1,0 +1,36 @@
+{
+  "manifest_version": "1.0.0",
+  "local_env": {
+    "name": "env-geo-pdal",
+    "location": "%LOCALAPPDATA%\\sptinvisualizer_v8\\micromamba\\envs\\env-geo-pdal",
+    "location_note": "Stored under %LOCALAPPDATA% on C: drive because D: had only 2.43 GB free.",
+    "os": "Windows-10-10.0.19045-SP0",
+    "python": "3.11.18",
+    "packages": {
+      "pdal_python": "3.5.3",
+      "laspy": "2.7.0",
+      "lazrs_available": true,
+      "numpy": "1.26.4",
+      "scipy": "1.17.1",
+      "scikit_learn": "1.9.1",
+      "rasterio": "1.4.4",
+      "shapely": "2.2.0",
+      "matplotlib": "3.11.2",
+      "pyyaml": "6.0.3",
+      "pytest": "9.2.0"
+    },
+    "verified": true
+  },
+  "colab_gpu_env": {
+    "name": "env-spt-v31",
+    "installer": "environment/install_spt_v31_colab.sh",
+    "verifier": "environment/verify_spt_v31_colab.py",
+    "target_python": "3.10",
+    "target_torch": "2.2.0+cu121",
+    "target_cuda": "12.1",
+    "target_gcc": "11",
+    "spt_commit": "fe3787fd4415a2e3c04915e9bec0e2d24fc1f7a6",
+    "colab_gpu_verified": false,
+    "status": "NOT TESTED (requires live Colab NVIDIA T4 GPU runtime)"
+  }
+}

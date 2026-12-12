@@ -1,0 +1,80 @@
+project_version: "8.0.0.dev0"
+cache_dir: "cache"
+artifacts_dir: "artifacts"
+logs_dir: "logs"
+checkpoints_dir: "checkpoints"
+
+export:
+  profile: "A"
+  write_laz: false
+  write_extra_bytes: true
+
+preprocessing:
+  elm_cell_m: 10.0
+  elm_class: 7
+  elm_threshold_m: 1.0
+  sor_mean_k: 12
+  sor_multiplier: 3.0
+  smrf_cell_m: 0.75
+  smrf_window_m: 30.0
+  smrf_slope: 0.15
+  smrf_threshold_m: 0.35
+  smrf_scalar: 1.1
+  smrf_returns_default: "last,only"
+  smrf_returns_zero_fallback: "all"
+  csf_resolution_m: 1.0
+  csf_rigidness: 2
+  csf_threshold_m: 0.35
+  csf_smooth: true
+  csf_hdiff_m: 0.30
+  dtm_resolution_m: 0.75
+  hag_delaunay_count: 10
+  hag_max_nearest_dist_m: 10.0
+  collinear_area_eps: 1.0e-6
+  duplicate_xy_eps_m: 1.0e-4
+  pca_knn: 18
+
+tiling:
+  tile_size_m: 100.0
+  halo_m: 15.0
+
+models:
+  manifest_path: "configs/model_compatibility_manifest.json"
+  enable_dales_spt: true
+  enable_gridnet_spt: false
+  gridnet_tile_size_m: 50.0
+
+geometry:
+  roof_min_hag_m: 1.5
+  roof_shed_min_hag_m: 1.0
+  roof_pca_knn: 18
+  roof_normal_angle_deg: 12.5
+  roof_plane_dist_m: 0.12
+  roof_overhang_dist_m: 0.25
+  roof_min_area_m2: 10.0
+  support_radius_xy_m: 0.7
+  support_slice_dz_m: 2.0
+  support_bin_height_m: 0.75
+  support_min_hag_max_m: 5.0
+  support_max_hag_min_m: 1.5
+  support_canopy_reject_r_m: 1.75
+  span_min_length_m: 10.0
+  span_max_length_m: 400.0
+  wire_min_hag_m: 3.0
+  wire_min_linearity: 0.70
+  catenary_delta_m: 0.55
+  catenary_min_inliers: 7
+  catenary_max_nz: 1.0e-8
+  catenary_min_sag_a_m: 5.0
+  catenary_max_sag_a_m: 50000.0
+  tower_min_hag_max_m: 15.0
+  tower_min_footprint_m: 3.0
+  tower_min_points: 100
+  utility_pole_max_width_m: 1.5
+  light_pole_road_buffer_m: 8.0
+
+fusion:
+  tau_abstain: 0.50
+  tau_disagree: 0.30
+  require_labeled_val_for_calibration: true
+  spatial_block_buffer_m: 20.0
