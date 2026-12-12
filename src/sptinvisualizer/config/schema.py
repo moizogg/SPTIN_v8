@@ -40,7 +40,7 @@ class PreprocessingConfig:
     smrf_threshold_m: float = 0.35
     smrf_scalar: float = 1.1
     smrf_returns_default: str = "last,only"
-    smrf_returns_zero_fallback: str = "all"
+    smrf_returns_zero_fallback: str = "first,intermediate,last,only"
 
     csf_resolution_m: float = 1.0
     csf_rigidness: int = 2
