@@ -22,21 +22,39 @@ if [[ ! -x "${MAMBA_BIN}" ]]; then
 fi
 export MAMBA_ROOT_PREFIX="${MAMBA_ROOT}"
 
-echo "=== [2/6] Provisioning isolated Python 3.10 + GCC 11 + CUDA 12.1 env ==="
+echo "=== [2/6] Provisioning isolated Python 3.10 + GCC 11 + CUDA 12.1.1 env ==="
 if [[ ! -d "${ENV_PREFIX}" ]]; then
     "${MAMBA_BIN}" create -y -p "${ENV_PREFIX}" \
-        -c nvidia -c conda-forge --override-channels \
+        -c nvidia/label/cuda-12.1.1 -c nvidia -c conda-forge --override-channels \
         python=3.10 \
         "gcc_linux-64=11.*" \
         "gxx_linux-64=11.*" \
-        cuda-toolkit=12.1 \
+        "cuda-toolkit=12.1.1" \
+        "cuda-nvcc=12.1.*" \
+        "cuda-cudart-dev=12.1.*" \
+        "numpy==1.26.4" \
         git ninja pip "setuptools<70" wheel
+fi
+
+# Self-heal existing envs where nvcc was missing or resolved to host CUDA 13.x
+if [[ ! -x "${ENV_PREFIX}/bin/nvcc" ]] || ! "${ENV_PREFIX}/bin/nvcc" --version | grep -q "release 12\.1"; then
+    "${MAMBA_BIN}" install -y -p "${ENV_PREFIX}" \
+        -c nvidia/label/cuda-12.1.1 -c nvidia -c conda-forge --override-channels \
+        "cuda-toolkit=12.1.1" "cuda-nvcc=12.1.*" "cuda-cudart-dev=12.1.*"
+fi
+
+NVCC_VER="$("${ENV_PREFIX}/bin/nvcc" --version)"
+echo "${NVCC_VER}"
+if ! echo "${NVCC_VER}" | grep -q "release 12\.1"; then
+    echo "ERROR: Expected env nvcc release 12.1 at ${ENV_PREFIX}/bin/nvcc" >&2
+    exit 1
 fi
 
 export CC="${ENV_PREFIX}/bin/x86_64-conda-linux-gnu-gcc"
 export CXX="${ENV_PREFIX}/bin/x86_64-conda-linux-gnu-g++"
 export CUDAHOSTCXX="${CXX}"
 export CUDA_HOME="${ENV_PREFIX}"
+export CUDACXX="${ENV_PREFIX}/bin/nvcc"
 export PATH="${ENV_PREFIX}/bin:${PATH}"
 
 echo "=== [3/6] Cloning & pinning drprojects/superpoint_transformer @ v3.1 (${SPT_COMMIT}) ==="
@@ -51,13 +69,14 @@ if [[ "${ACTUAL_SHA}" != "${SPT_COMMIT}" ]]; then
     exit 1
 fi
 
-echo "=== [4/6] Installing pinned PyTorch 2.2.0+cu121, PyG 2.3.0, and prebuilt SPT graph wheels ==="
+echo "=== [4/6] Installing pinned PyTorch 2.2.0+cu121, PyG 2.3.0, NumPy 1.26.4, and SPT graph wheels ==="
 "${MAMBA_BIN}" run -p "${ENV_PREFIX}" python -m pip install --no-cache-dir \
-    torch==2.2.0 torchvision --index-url https://download.pytorch.org/whl/cu121
+    torch==2.2.0 torchvision==0.17.0 --index-url https://download.pytorch.org/whl/cu121
 "${MAMBA_BIN}" run -p "${ENV_PREFIX}" python -m pip install --no-cache-dir torchmetrics==0.11.4
 "${MAMBA_BIN}" run -p "${ENV_PREFIX}" python -m pip install --no-cache-dir \
     pyg_lib torch_scatter torch_cluster -f https://data.pyg.org/whl/torch-2.2.0+cu121.html
 "${MAMBA_BIN}" run -p "${ENV_PREFIX}" python -m pip install --no-cache-dir \
+    "numpy==1.26.4" \
     torch_geometric==2.3.0 \
     pgeof==0.3.4 \
     pycut-pursuit==0.1.4 \
@@ -66,15 +85,33 @@ echo "=== [4/6] Installing pinned PyTorch 2.2.0+cu121, PyG 2.3.0, and prebuilt S
     torch-ransac3d \
     hydra-core hydra-colorlog pytorch-lightning pyrootutils \
     numba h5py plyfile colorhash "rich<=14.0" "laspy[lazrs]>=2.5" pyyaml scipy scikit-learn
+# Re-enforce NumPy <2 in case a transitive dependency bumped it (fixes torch 2.2.0 _ARRAY_API crash)
+"${MAMBA_BIN}" run -p "${ENV_PREFIX}" python -m pip install --no-cache-dir "numpy==1.26.4"
 
-echo "=== [5/6] Compiling FRNN for T4 (sm_75) with GCC 11 (TorchSparse intentionally skipped) ==="
+echo "=== [5/6] Compiling FRNN for T4 (sm_75) with GCC 11 & CUDA 12.1 (TorchSparse skipped) ==="
 FRNN_DIR="${SPT_REPO_DIR}/src/dependencies/FRNN"
 if ! "${MAMBA_BIN}" run -p "${ENV_PREFIX}" python -c "import frnn" >/dev/null 2>&1; then
     if [[ ! -d "${FRNN_DIR}" ]]; then
         git clone --recursive https://github.com/lxxue/FRNN.git "${FRNN_DIR}"
     fi
-    "${MAMBA_BIN}" run -p "${ENV_PREFIX}" python -m pip install --no-build-isolation --no-deps "${FRNN_DIR}/external/prefix_sum"
-    "${MAMBA_BIN}" run -p "${ENV_PREFIX}" python -m pip install --no-build-isolation --no-deps "${FRNN_DIR}"
+    "${MAMBA_BIN}" run -p "${ENV_PREFIX}" env -u CUDA_PATH \
+        CUDA_HOME="${ENV_PREFIX}" \
+        CUDACXX="${ENV_PREFIX}/bin/nvcc" \
+        CC="${CC}" \
+        CXX="${CXX}" \
+        CUDAHOSTCXX="${CXX}" \
+        TORCH_CUDA_ARCH_LIST="7.5" \
+        PATH="${ENV_PREFIX}/bin:${PATH}" \
+        python -m pip install -v --no-build-isolation --no-deps "${FRNN_DIR}/external/prefix_sum"
+    "${MAMBA_BIN}" run -p "${ENV_PREFIX}" env -u CUDA_PATH \
+        CUDA_HOME="${ENV_PREFIX}" \
+        CUDACXX="${ENV_PREFIX}/bin/nvcc" \
+        CC="${CC}" \
+        CXX="${CXX}" \
+        CUDAHOSTCXX="${CXX}" \
+        TORCH_CUDA_ARCH_LIST="7.5" \
+        PATH="${ENV_PREFIX}/bin:${PATH}" \
+        python -m pip install -v --no-build-isolation --no-deps "${FRNN_DIR}"
 fi
 
 echo "=== [6/6] Installing sptinvisualizer package (editable) & running verification ==="
