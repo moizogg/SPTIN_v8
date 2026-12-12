@@ -42,6 +42,7 @@ def build_cached_dtm(
     dtm_path: str | Path,
     resolution_m: float = 0.75,
     nodata: float = -9999.0,
+    radius_m: float | None = None,
 ) -> Path:
     """Generate an IDW GeoTIFF DTM from ground points and write atomically."""
     out_path = Path(dtm_path)
@@ -51,6 +52,7 @@ def build_cached_dtm(
         raise ValueError(f"Cannot build DTM with fewer than 3 ground points (got {len(g_idx)}).")
 
     g_arr = build_pdal_array(xyz[g_idx], g_idx, classification=np.full(len(g_idx), 2, dtype=np.uint8))
+    effective_radius = float(radius_m) if radius_m is not None else float(max(3.0 * float(resolution_m), 2.5))
 
     fd, tmp_name = tempfile.mkstemp(dir=out_path.parent, prefix=".tmp_dtm_", suffix=".tif")
     os.close(fd)
@@ -63,6 +65,7 @@ def build_cached_dtm(
                     "gdaldriver": "GTiff",
                     "output_type": "idw",
                     "resolution": float(resolution_m),
+                    "radius": effective_radius,
                     "nodata": float(nodata),
                 }
             ],

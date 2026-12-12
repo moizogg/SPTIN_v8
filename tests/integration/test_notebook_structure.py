@@ -23,7 +23,7 @@ def test_notebook_schema_and_code_cells_parse() -> None:
     assert len(cells) == 12
 
     code_cells = [c for c in cells if c["cell_type"] == "code"]
-    assert len(code_cells) == 10
+    assert len(code_cells) == 11
 
     for cell in code_cells:
         raw_src = "".join(cell["source"])

@@ -122,8 +122,7 @@ def run_two_pass_wire_and_support(
     wire_cand_mask = (
         valid_hag
         & (hag >= cfg.wire_min_hag_m)
-        & (pca.planarity < 0.60)
-        & ((pca.linearity >= cfg.wire_min_linearity) | neural_wire)
+        & (((pca.linearity >= cfg.wire_min_linearity) & (pca.planarity < 0.60)) | neural_wire)
     )
     # Exclude points already assigned to Pass-1 support shafts
     support_mask = np.zeros(n, dtype=bool)

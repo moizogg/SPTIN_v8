@@ -7,6 +7,13 @@ from sptinvisualizer.models.dales_spt import (
     download_dales_checkpoint,
     normalize_dales_intensity,
 )
+from sptinvisualizer.models.gridnet_spt import (
+    GRIDNET_CLASS_NAMES,
+    Gate8FeasibilityReport,
+    GridNetInferenceResult,
+    GridNetSptAdapter,
+    normalize_gridnet_rgb_and_hsv,
+)
 from sptinvisualizer.models.manifest import (
     ManifestVerificationError,
     ModalityCompatibilityError,
@@ -28,6 +35,10 @@ __all__ = [
     "DalesInferenceResult",
     "DalesSptAdapter",
     "FullResRestorer",
+    "GRIDNET_CLASS_NAMES",
+    "Gate8FeasibilityReport",
+    "GridNetInferenceResult",
+    "GridNetSptAdapter",
     "ManifestVerificationError",
     "ModalityCompatibilityError",
     "ModelSpec",
@@ -36,6 +47,7 @@ __all__ = [
     "download_dales_checkpoint",
     "load_model_manifest",
     "normalize_dales_intensity",
+    "normalize_gridnet_rgb_and_hsv",
     "plan_halo_tiles",
     "restore_from_spt_indices",
     "validate_modality_compatibility",

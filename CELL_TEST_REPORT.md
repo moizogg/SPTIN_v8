@@ -16,5 +16,5 @@
 | `cell-08-download-ckpt` | Download & Verify `spt-2_dales.ckpt` | Colab (`env-spt-v31`) | PASSED | **NOT TESTED** | Verifies MD5 & SHA-256 |
 | `cell-09-dales-infer` | SPT v3.1 Tiled Inference & Restoration | Colab T4 GPU (`env-spt-v31`) | PASSED | **NOT TESTED** | Uses official `full_res_semantic_pred()` |
 | `cell-10-baseline-export` | Export `Sample_PCD_las_V8_Baseline.las` | Colab CPU (`env-geo-pdal`) | PASSED | **NOT TESTED** | Verifies Gate-6 preservation |
-| `cell-11-refinement-hook` | Phase 7–10 Refinement & Production Hook | Markdown | PASSED | N/A | Placeholder until Phases 7–10 |
+| `cell-11-refinement-hook` | Full Production Refinement (`Sample_PCD_las_V8_Production.las`) | Colab CPU (`env-geo-pdal`) | PASSED | **NOT TESTED** | Runs `run_production_pipeline()` + vector export |
 | `cell-12-execution-summary` | Execution Summary & Provenance | Colab | PASSED | **NOT TESTED** | Emits `execution_summary.json` |
